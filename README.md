@@ -170,4 +170,4 @@ MIT License — feel free to use, modify, and share.
 
 ---
 
-*Made with 🐟 by [Your Name] · 用 🐟 制作*
+*Made with 🐟 by [Stan] · 用 🐟 制作*
