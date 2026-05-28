@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """渔夫日记 Fisherman's Diary v2.1 - Windows 鱼塘收入追踪器"""
 
-import atexit, ctypes, json, os, sys, threading, time
+import atexit, ctypes, json, os, subprocess, sys, threading, time
 from ctypes import wintypes
 from datetime import date, timedelta
 from typing import Any
@@ -14,7 +14,7 @@ except ImportError:
     import webview
 
 APP_NAME = "FishermanDiary"
-DEFAULTS = {"hourly_rate": 100, "max_hours": 8, "idle_threshold": 30, "theme": "dark"}
+DEFAULTS = {"hourly_rate": 100, "max_hours": 8, "idle_threshold": 30, "theme": "dark", "auto_start": False}
 
 # ── Data Directory: exe-relative with fallback ──
 def _get_app_dir() -> str:
@@ -361,6 +361,35 @@ class API:
         self.dm.update_settings({"theme": t})
         return {"success": True, "theme": t}
 
+    def _startup_shortcut_path(self):
+        """获取开机启动快捷方式路径"""
+        startup = os.path.expandvars(r"%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup")
+        return os.path.join(startup, "FishermanDiary.lnk")
+
+    def is_startup_enabled(self):
+        """检查是否已加入开机启动"""
+        return os.path.exists(self._startup_shortcut_path())
+
+    def set_startup(self, enabled):
+        """设置/取消开机启动（创建/删除快捷方式）"""
+        shortcut = self._startup_shortcut_path()
+        if enabled:
+            exe = os.path.abspath(sys.executable) if getattr(sys, "frozen", False) else os.path.abspath(__file__)
+            app_dir = os.path.dirname(exe)
+            ps = (
+                f'$WshShell = New-Object -ComObject WScript.Shell; '
+                f'$Shortcut = $WshShell.CreateShortcut("{shortcut}"); '
+                f'$Shortcut.TargetPath = "{exe}"; '
+                f'$Shortcut.WorkingDirectory = "{app_dir}"; '
+                f'$Shortcut.Save()'
+            )
+            subprocess.run(["powershell", "-Command", ps], capture_output=True, creationflags=0x08000000)
+        else:
+            if os.path.exists(shortcut):
+                os.remove(shortcut)
+        self.dm.update_settings({"auto_start": bool(enabled)})
+        return {"success": True, "enabled": bool(enabled)}
+
 # ── HTML Template ──
 HTML_CSS = r"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><style>
 /* ── CSS Variables: Theme System ── */
@@ -583,12 +612,13 @@ function closeReport(){document.getElementById('reportModal').style.display='non
 
 // ── Settings Dialog ──
 async function openSettings(){
-  try{var s=await window.pywebview.api.get_settings()}catch(e){return}
+  try{var s=await window.pywebview.api.get_settings();var st=await window.pywebview.api.is_startup_enabled()}catch(e){return}
   document.getElementById('settingsPanel').innerHTML=
     '<div class="settings-body"><h3>参数设置</h3>'+
     '<div class="settings-field"><label>时薪 (元/小时)</label><input type="number" id="sRate" value="'+s.hourly_rate+'" min="10" max="1000"></div>'+
     '<div class="settings-field"><label>每日工作时长 (小时)</label><input type="number" id="sHours" value="'+s.max_hours+'" min="1" max="10"></div>'+
     '<div class="settings-field"><label>空闲判定 (分钟)</label><input type="number" id="sIdle" value="'+s.idle_threshold+'" min="1" max="120"></div>'+
+    '<div class="settings-field" style="flex-direction:row;align-items:center;gap:8px;justify-content:space-between"><label style="margin:0">开机自启动</label><input type="checkbox" id="sStartup" '+(st?'checked':'')+' style="width:16px;height:16px;cursor:pointer"></div>'+
     '<div class="settings-actions"><button class="btn-save" onclick="saveSettings()">保存</button><button class="btn-cancel" onclick="closeSettings()">取消</button></div></div>'
   document.getElementById('settingsModal').style.display='flex'
 }
@@ -597,7 +627,9 @@ async function saveSettings(){
   var r=parseInt(document.getElementById('sRate').value)||100
   var h=parseInt(document.getElementById('sHours').value)||8
   var i=parseInt(document.getElementById('sIdle').value)||30
+  var st=document.getElementById('sStartup').checked
   try{await window.pywebview.api.save_settings(r,h,i)}catch(e){}
+  try{await window.pywebview.api.set_startup(st)}catch(e){}
   closeSettings()
 }
 
@@ -616,6 +648,13 @@ def main():
     api = API(dm)
     timer = Timer(dm)
     timer.start()
+
+    # 启动时自动修复开机启动快捷方式（如果设置开启但快捷方式丢失）
+    if dm.settings.get("auto_start") and not api.is_startup_enabled():
+        try:
+            api.set_startup(True)
+        except:
+            pass
 
     theme = dm.settings.get("theme", "dark")
     html = build_html(theme)
