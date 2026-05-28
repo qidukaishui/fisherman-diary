@@ -209,24 +209,50 @@ class DataManager:
                 })
             return result
 
-    def get_weekly_summary(self):
+    def _aggregate_dates(self, start_date, end_date):
+        """聚合 start <= date < end 的历史数据 + 当天"""
+        r = self.settings["hourly_rate"]
+        tws = self.work_sec; tas = self.active_sec; tdc = self.departure_count
+        if self.today_date < start_date.isoformat() or self.today_date >= end_date.isoformat():
+            tws = 0; tas = 0; tdc = 0
+        for d, v in self.history.items():
+            try: dt = date.fromisoformat(d)
+            except: continue
+            if start_date <= dt < end_date:
+                tws += v["work_seconds"]
+                tas += v["active_seconds"]
+                tdc += v.get("departure_count", 0)
+        tss = max(0, tws - tas); mx = self.settings["max_hours"] * 3600
+        return {
+            "period": f"{start_date.isoformat()} ~ {end_date.isoformat()}",
+            "work_hours": round(tws / 3600.0, 1),
+            "active_hours": round(tas / 3600.0, 1),
+            "slack_hours": round(tss / 3600.0, 1),
+            "departure_count": tdc,
+            "work_income": round(tws / 3600.0 * r, 2),
+            "active_income": round(tas / 3600.0 * r, 2),
+            "slack_income": round(tss / 3600.0 * r, 2),
+            "work_capped": tws >= mx,
+        }
+
+    def get_weekly_detail(self):
         with self.lock:
-            r = self.settings["hourly_rate"]; today = date.today()
+            today = date.today()
             monday = today - timedelta(days=today.weekday())
-            tw = self.work_sec / 3600.0 * r; ta = self.active_sec / 3600.0 * r
-            for d, v in self.history.items():
-                try:
-                    dt = date.fromisoformat(d)
-                except:
-                    continue
-                if monday <= dt < today:
-                    tw += v["work_seconds"] / 3600.0 * r
-                    ta += v["active_seconds"] / 3600.0 * r
-            return {
-                "work_income": round(tw, 2),
-                "active_income": round(ta, 2),
-                "slack_income": round(max(0.0, tw - ta), 2),
-            }
+            return self._aggregate_dates(monday, today + timedelta(days=1))
+
+    def get_monthly_detail(self):
+        with self.lock:
+            today = date.today()
+            first = today.replace(day=1)
+            return self._aggregate_dates(first, today + timedelta(days=1))
+
+    def get_last7_detail(self):
+        with self.lock:
+            today = date.today()
+            # 最近7个自然日（含今天）
+            start = today - timedelta(days=6)
+            return self._aggregate_dates(start, today + timedelta(days=1))
 
 # ── Timer Thread ──
 class Timer(threading.Thread):
@@ -268,8 +294,14 @@ class API:
     def get_history(self):
         return self.dm.get_history()
 
-    def get_weekly_summary(self):
-        return self.dm.get_weekly_summary()
+    def get_weekly_detail(self):
+        return self.dm.get_weekly_detail()
+
+    def get_monthly_detail(self):
+        return self.dm.get_monthly_detail()
+
+    def get_last7_detail(self):
+        return self.dm.get_last7_detail()
 
     def minimize(self):
         """最小化窗口"""
@@ -434,7 +466,6 @@ html,body{font-family:'Microsoft YaHei',sans-serif;background:transparent;width:
   <div class="detail-section">
     <div class="detail-row"><div class="detail-left"><span class="detail-icon">⏱</span><span class="detail-label">上班收入</span></div><div class="detail-right"><div class="detail-amount green" id="workAmount">¥0.00</div><div class="detail-time" id="workTime">00:00:00</div></div></div>
     <div class="detail-row"><div class="detail-left"><span class="detail-icon">🖱</span><span class="detail-label">工作付出</span></div><div class="detail-right"><div class="detail-amount blue" id="clickAmount">¥0.00</div><div class="detail-time" id="clickTime">00:00:00</div></div></div>
-    <div class="detail-row"><div class="detail-left"><span class="detail-icon">🚪</span><span class="detail-label">离开次数</span></div><div class="detail-right"><div class="detail-amount" style="color:var(--text2)" id="departureCount">0</div><div class="detail-time" id="awayTime">0 分钟</div></div></div>
   </div>
   <div class="action-bar">
     <button class="action-btn report" onclick="openReport()">📊 报表</button>
@@ -475,8 +506,6 @@ async function update(){
   document.getElementById('workTime').textContent=fmt(s.work_seconds)
   document.getElementById('clickAmount').textContent='¥'+fm(s.active_income)
   document.getElementById('clickTime').textContent=fmt(s.active_seconds)
-  document.getElementById('departureCount').textContent=s.departure_count||0
-  document.getElementById('awayTime').textContent=Math.floor((s.slack_seconds||0)/60)+' 分钟'
   var pct=Math.min(s.progress_pct,100)
   document.getElementById('progressFill').style.width=pct+'%'
   document.getElementById('progressPct').textContent=pct.toFixed(0)+'%'
@@ -486,21 +515,33 @@ async function update(){
 }
 
 // ── Report Dialog ──
+function sectionRow(label, data){
+  return '<div style="display:flex;gap:8px;padding:8px 0">'+
+    '<div style="flex:1;text-align:center"><div class="item-label">'+(label||'')+'</div><div class="item-value green">'+data.work_hours+'h</div></div>'+
+    '<div style="flex:1;text-align:center"><div class="item-label">付出</div><div class="item-value blue">'+data.active_hours+'h</div></div>'+
+    '<div style="flex:1;text-align:center"><div class="item-label">离开</div><div class="item-value" style="color:var(--text2)">'+data.departure_count+'次</div></div>'+
+    '<div style="flex:1;text-align:center"><div class="item-label">鱼塘</div><div class="item-value gold">¥'+fm(data.slack_income)+'</div></div>'+
+    '</div>'
+}
 async function openReport(){
-  try{var h=await window.pywebview.api.get_history();var w=await window.pywebview.api.get_weekly_summary()}catch(e){return}
-  var html='<div class="report-header"><h3>📊 每日报表</h3><div class="report-close" onclick="closeReport()">✕</div></div>'
-  var today=new Date().toISOString().slice(0,10)
-  for(var i=0;i<h.length;i++){
-    var d=h[i],isToday=d.date===today
-    html+='<div class="report-date'+(isToday?' today':'')+'"><div class="date-header"><span class="date-label">'+d.date+'</span><span class="date-total">鱼塘 ¥'+fm(d.slack_income)+'</span></div>'
-    html+='<div class="report-items">'
-    html+='<div class="report-item"><div class="item-label">上班收入</div><div class="item-value green">¥'+fm(d.work_income)+(d.work_capped?'<span class="item-capped">封顶</span>':'')+'</div><div class="item-time">'+fmt(d.work_seconds)+'</div></div>'
-    html+='<div class="report-item"><div class="item-label">工作付出</div><div class="item-value blue">¥'+fm(d.active_income)+'</div><div class="item-time">'+fmt(d.active_seconds)+'</div></div>'
-    html+='<div class="report-item highlight"><div class="item-label">鱼塘收入</div><div class="item-value gold">¥'+fm(d.slack_income)+'</div><div class="item-time">'+fmt(d.slack_seconds)+'</div></div>'
-    html+='<div class="report-item"><div class="item-label">离开次数</div><div class="item-value" style="color:var(--text2)">'+ (d.departure_count||0) +' 次</div><div class="item-time">'+Math.floor(d.slack_seconds/60)+' 分钟</div></div>'
-    html+='</div></div>'
-  }
-  html+='<div class="report-summary"><div><span class="summary-label">本周累计鱼塘</span><div class="summary-sub">上班 ¥'+fm(w.work_income)+' · 付出 ¥'+fm(w.active_income)+'</div></div><span class="summary-value">¥'+fm(w.slack_income)+'</span></div>'
+  try{
+    var w=await window.pywebview.api.get_weekly_detail();
+    var m=await window.pywebview.api.get_monthly_detail();
+    var l7=await window.pywebview.api.get_last7_detail();
+  }catch(e){return}
+  var html='<div class="report-header"><h3>📊 统计报表</h3><div class="report-close" onclick="closeReport()">✕</div></div>'
+  // 当周
+  html+='<div class="report-date"><div class="date-header"><span class="date-label">📅 当周</span><span class="date-total">鱼塘 ¥'+fm(w.slack_income)+'</span></div>'
+  html+=sectionRow('上班', w)
+  html+='</div>'
+  // 当月
+  html+='<div class="report-date"><div class="date-header"><span class="date-label">📆 当月</span><span class="date-total">鱼塘 ¥'+fm(m.slack_income)+'</span></div>'
+  html+=sectionRow('上班', m)
+  html+='</div>'
+  // 近7日
+  html+='<div class="report-date"><div class="date-header"><span class="date-label">📋 近7日</span><span class="date-total">鱼塘 ¥'+fm(l7.slack_income)+'</span></div>'
+  html+=sectionRow('上班', l7)
+  html+='</div>'
   document.getElementById('reportPanel').innerHTML=html
   document.getElementById('reportModal').style.display='flex'
 }

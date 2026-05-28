@@ -117,11 +117,22 @@ class TestDataManager(unittest.TestCase):
         self.assertIsInstance(history, list)
 
     def test_get_weekly_summary(self):
-        """测试周报"""
-        ws = self.dm.get_weekly_summary()
-        required = ["work_income", "active_income", "slack_income"]
-        for key in required:
-            self.assertIn(key, ws)
+        """测试周报（旧接口已升级）"""
+        import fisherman
+        w = self.dm.get_weekly_detail()
+        for key in ["work_hours", "active_hours", "slack_hours", "departure_count", "work_income", "slack_income"]:
+            self.assertIn(key, w)
+
+    def test_monthly_detail(self):
+        """测试月报"""
+        m = self.dm.get_monthly_detail()
+        self.assertIn("work_hours", m)
+        self.assertIn("departure_count", m)
+
+    def test_last7_detail(self):
+        """测试近7日"""
+        l7 = self.dm.get_last7_detail()
+        self.assertIn("slack_income", l7)
 
     def test_departure_count_default(self):
         """测试离开次数默认为0"""
@@ -215,10 +226,21 @@ class TestAPI(unittest.TestCase):
         h = self.api.get_history()
         self.assertIsInstance(h, list)
 
-    def test_get_weekly_summary(self):
-        """测试 get_weekly_summary"""
-        w = self.api.get_weekly_summary()
+    def test_get_weekly_detail_api(self):
+        """测试 API 周报"""
+        w = self.api.get_weekly_detail()
         self.assertIn("slack_income", w)
+        self.assertIn("departure_count", w)
+
+    def test_get_monthly_detail_api(self):
+        """测试 API 月报"""
+        m = self.api.get_monthly_detail()
+        self.assertIn("work_hours", m)
+
+    def test_get_last7_detail_api(self):
+        """测试 API 近7日"""
+        l7 = self.api.get_last7_detail()
+        self.assertIn("active_hours", l7)
 
 
 class TestBuildHTML(unittest.TestCase):
