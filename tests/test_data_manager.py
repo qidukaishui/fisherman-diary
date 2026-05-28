@@ -130,9 +130,14 @@ class TestDataManager(unittest.TestCase):
         self.assertIn("departure_count", m)
 
     def test_last7_detail(self):
-        """测试近7日"""
+        """测试近7日返回每日明细列表"""
         l7 = self.dm.get_last7_detail()
-        self.assertIn("slack_income", l7)
+        self.assertIsInstance(l7, list)
+        self.assertGreater(len(l7), 0)
+        for d in l7:
+            self.assertIn("date", d)
+            self.assertIn("weekday", d)
+            self.assertIn("slack_income", d)
 
     def test_departure_count_default(self):
         """测试离开次数默认为0"""
@@ -238,9 +243,10 @@ class TestAPI(unittest.TestCase):
         self.assertIn("work_hours", m)
 
     def test_get_last7_detail_api(self):
-        """测试 API 近7日"""
+        """测试 API 近7日每日明细"""
         l7 = self.api.get_last7_detail()
-        self.assertIn("active_hours", l7)
+        self.assertIsInstance(l7, list)
+        self.assertTrue(any("date" in d for d in l7))
 
 
 class TestBuildHTML(unittest.TestCase):

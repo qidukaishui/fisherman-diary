@@ -248,11 +248,35 @@ class DataManager:
             return self._aggregate_dates(first, today + timedelta(days=1))
 
     def get_last7_detail(self):
+        """返回最近7天每日明细，含当天"""
         with self.lock:
+            r = self.settings["hourly_rate"]
             today = date.today()
-            # 最近7个自然日（含今天）
-            start = today - timedelta(days=6)
-            return self._aggregate_dates(start, today + timedelta(days=1))
+            days = []
+            for i in range(6, -1, -1):
+                d = today - timedelta(days=i)
+                ds = d.isoformat()
+                if ds == self.today_date:
+                    ws = min(self.work_sec, self.settings["max_hours"] * 3600)
+                    acs = min(self.active_sec, self.settings["max_hours"] * 3600)
+                    dc = self.departure_count
+                elif ds in self.history:
+                    v = self.history[ds]
+                    ws = v["work_seconds"]; acs = v["active_seconds"]
+                    dc = v.get("departure_count", 0)
+                else:
+                    ws = 0; acs = 0; dc = 0
+                ss = max(0, ws - acs)
+                days.append({
+                    "date": ds,
+                    "weekday": ["日","一","二","三","四","五","六"][d.weekday()],
+                    "work_hours": round(ws / 3600.0, 1),
+                    "active_hours": round(acs / 3600.0, 1),
+                    "slack_hours": round(ss / 3600.0, 1),
+                    "departure_count": dc,
+                    "slack_income": round(ss / 3600.0 * r, 2),
+                })
+            return days
 
 # ── Timer Thread ──
 class Timer(threading.Thread):
@@ -515,14 +539,6 @@ async function update(){
 }
 
 // ── Report Dialog ──
-function sectionRow(label, data){
-  return '<div style="display:flex;gap:8px;padding:8px 0">'+
-    '<div style="flex:1;text-align:center"><div class="item-label">'+(label||'')+'</div><div class="item-value green">'+data.work_hours+'h</div></div>'+
-    '<div style="flex:1;text-align:center"><div class="item-label">付出</div><div class="item-value blue">'+data.active_hours+'h</div></div>'+
-    '<div style="flex:1;text-align:center"><div class="item-label">离开</div><div class="item-value" style="color:var(--text2)">'+data.departure_count+'次</div></div>'+
-    '<div style="flex:1;text-align:center"><div class="item-label">鱼塘</div><div class="item-value gold">¥'+fm(data.slack_income)+'</div></div>'+
-    '</div>'
-}
 async function openReport(){
   try{
     var w=await window.pywebview.api.get_weekly_detail();
@@ -530,17 +546,22 @@ async function openReport(){
     var l7=await window.pywebview.api.get_last7_detail();
   }catch(e){return}
   var html='<div class="report-header"><h3>📊 统计报表</h3><div class="report-close" onclick="closeReport()">✕</div></div>'
-  // 当周
-  html+='<div class="report-date"><div class="date-header"><span class="date-label">📅 当周</span><span class="date-total">鱼塘 ¥'+fm(w.slack_income)+'</span></div>'
-  html+=sectionRow('上班', w)
-  html+='</div>'
-  // 当月
-  html+='<div class="report-date"><div class="date-header"><span class="date-label">📆 当月</span><span class="date-total">鱼塘 ¥'+fm(m.slack_income)+'</span></div>'
-  html+=sectionRow('上班', m)
-  html+='</div>'
-  // 近7日
-  html+='<div class="report-date"><div class="date-header"><span class="date-label">📋 近7日</span><span class="date-total">鱼塘 ¥'+fm(l7.slack_income)+'</span></div>'
-  html+=sectionRow('上班', l7)
+  // 当周 — 只显示鱼塘金额
+  html+='<div class="report-date"><div class="date-header"><span class="date-label">📅 当周</span><span class="date-total">鱼塘 ¥'+fm(w.slack_income)+'</span></div></div>'
+  // 当月 — 只显示鱼塘金额
+  html+='<div class="report-date"><div class="date-header"><span class="date-label">📆 当月</span><span class="date-total">鱼塘 ¥'+fm(m.slack_income)+'</span></div></div>'
+  // 近7日 — 每天明细
+  html+='<div class="report-date" style="border-bottom:none"><div class="date-header"><span class="date-label">📋 近7日明细</span></div>'
+  html+='<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;font-size:10px;color:var(--text3);padding:4px 0;border-bottom:1px solid var(--border)">'+
+    '<span>日期</span><span>上班/付出</span><span>离开</span><span>鱼塘</span></div>'
+  for(var i=0;i<l7.length;i++){
+    var d=l7[i],isToday=d.date===new Date().toISOString().slice(0,10)
+    html+='<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;padding:6px 0;border-bottom:1px solid var(--border);align-items:center;'+(isToday?'background:var(--highlight-bg);border-radius:6px;padding-left:6px;padding-right:6px':'')+'">'+
+      '<div><span style="font-weight:500;color:var(--text)">'+d.date.slice(5)+'</span><span style="color:var(--text-muted);font-size:9px;margin-left:4px">周'+d.weekday+'</span></div>'+
+      '<div><span style="color:var(--green);font-weight:600">'+d.work_hours+'h</span><span style="color:var(--text-muted)"> / </span><span style="color:var(--blue);font-weight:600">'+d.active_hours+'h</span></div>'+
+      '<div><span style="color:var(--text2)">'+d.departure_count+'次</span><span style="color:var(--text-muted);font-size:9px;margin-left:2px">'+d.slack_hours+'h</span></div>'+
+      '<div style="color:var(--gold);font-weight:600">¥'+fm(d.slack_income)+'</div></div>'
+  }
   html+='</div>'
   document.getElementById('reportPanel').innerHTML=html
   document.getElementById('reportModal').style.display='flex'
