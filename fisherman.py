@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""渔夫日记 Fisherman's Diary v2.1 - Windows 鱼塘收入追踪器"""
+"""渔夫日记 Fisherman's Diary v2.5 - Windows 鱼塘收入追踪器"""
 
 import atexit, ctypes, json, os, subprocess, sys, threading, time
 from ctypes import wintypes
@@ -435,8 +435,8 @@ HTML_CSS = r"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><st
   --report-close-bg:rgba(239,68,68,0.08);
 }
 *{margin:0;padding:0;box-sizing:border-box}
-html,body{font-family:'Microsoft YaHei',sans-serif;background:transparent;width:280px;height:470px;overflow:hidden;user-select:none}
-.float-window{width:280px;height:470px;background:linear-gradient(145deg,var(--bg) 0%,var(--bg2) 100%);display:flex;flex-direction:column;overflow:hidden;position:relative}
+html,body{font-family:'Microsoft YaHei',sans-serif;background:transparent;width:320px;height:490px;overflow:hidden;user-select:none}
+.float-window{width:320px;height:490px;background:linear-gradient(145deg,var(--bg) 0%,var(--bg2) 100%);display:flex;flex-direction:column;overflow:hidden;position:relative}
 .float-window::before{content:'';position:absolute;top:0;left:0;right:0;height:40px;background:var(--title-bar-bg);pointer-events:none;z-index:0}
 .title-bar{display:flex;align-items:center;padding:8px 12px;position:relative;z-index:1;flex-shrink:0}
 .title-left{display:flex;align-items:center;gap:8px}
@@ -477,7 +477,7 @@ html,body{font-family:'Microsoft YaHei',sans-serif;background:transparent;width:
 .action-btn.report:hover{filter:brightness(1.3)}
 .action-btn.settings{background:var(--action-settings-bg);color:var(--action-settings-text);border:1px solid var(--border)}
 .action-btn.settings:hover{background:var(--bg-card-hover);color:var(--text)}
-.report-panel{width:360px;max-height:460px;overflow-y:auto;background:var(--modal-bg);border-radius:16px;border:1px solid var(--border-light);box-shadow:0 20px 60px rgba(0,0,0,0.3)}
+.report-panel{width:420px;max-height:520px;overflow-y:auto;background:var(--modal-bg);border-radius:16px;border:1px solid var(--border-light);box-shadow:0 20px 60px rgba(0,0,0,0.3)}
 .report-panel::-webkit-scrollbar{width:3px}.report-panel::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
 .report-header{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
 .report-header h3{color:var(--text);font-size:14px;font-weight:600}
@@ -493,7 +493,7 @@ html,body{font-family:'Microsoft YaHei',sans-serif;background:transparent;width:
 .item-time{color:var(--text-muted);font-size:10px;font-family:Consolas,monospace;margin-top:2px}.item-capped{color:var(--green);font-size:9px;margin-left:4px}
 .report-summary{padding:12px 18px;background:var(--highlight-bg);border-top:1px solid var(--highlight-border);display:flex;justify-content:space-between;align-items:center}
 .summary-label{color:var(--text);font-size:12px;font-weight:500}.summary-value{color:var(--gold);font-size:18px;font-weight:700}.summary-sub{font-size:10px;color:var(--text3);margin-top:2px}
-.settings-panel{width:280px;background:var(--modal-bg);border-radius:16px;border:1px solid var(--border-light);box-shadow:0 20px 60px rgba(0,0,0,0.3)}
+.settings-panel{width:320px;background:var(--modal-bg);border-radius:16px;border:1px solid var(--border-light);box-shadow:0 20px 60px rgba(0,0,0,0.3)}
 .settings-body{padding:24px;display:flex;flex-direction:column;gap:14px}
 .settings-body h3{color:var(--text);font-size:16px;font-weight:600;text-align:center;margin-bottom:6px}
 .settings-field{display:flex;flex-direction:column;gap:4px}
@@ -594,15 +594,15 @@ async function openReport(){
   html+='<div class="report-date"><div class="date-header"><span class="date-label">📆 当月</span><span class="date-total">鱼塘 ¥'+fm(m.slack_income)+'</span></div></div>'
   // 近7日 — 每天明细
   html+='<div class="report-date" style="border-bottom:none"><div class="date-header"><span class="date-label">📋 近7日明细</span></div>'
-  html+='<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;font-size:10px;color:var(--text3);padding:4px 0;border-bottom:1px solid var(--border)">'+
-    '<span>日期</span><span>上班/付出</span><span>离开</span><span>鱼塘</span></div>'
+    html+='<div style="display:grid;grid-template-columns:58px 1fr 1fr 1fr;gap:8px;font-size:10px;color:var(--text3);padding:4px 2px;border-bottom:1px solid var(--border);text-align:center">'+
+    '<span style="text-align:left">日期</span><span>上班 / 付出</span><span>离开</span><span>鱼塘</span></div>'
   for(var i=0;i<l7.length;i++){
     var d=l7[i],isToday=d.date===new Date().toISOString().slice(0,10)
-    html+='<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;padding:6px 0;border-bottom:1px solid var(--border);align-items:center;'+(isToday?'background:var(--highlight-bg);border-radius:6px;padding-left:6px;padding-right:6px':'')+'">'+
-      '<div><span style="font-weight:500;color:var(--text)">'+d.date.slice(5)+'</span><span style="color:var(--text-muted);font-size:9px;margin-left:4px">周'+d.weekday+'</span></div>'+
-      '<div><span style="color:var(--green);font-weight:600">'+d.work_hours+'h</span><span style="color:var(--text-muted)"> / </span><span style="color:var(--blue);font-weight:600">'+d.active_hours+'h</span></div>'+
-      '<div><span style="color:var(--text2)">'+d.departure_count+'次</span><span style="color:var(--text-muted);font-size:9px;margin-left:2px">'+d.slack_hours+'h</span></div>'+
-      '<div style="color:var(--gold);font-weight:600">¥'+fm(d.slack_income)+'</div></div>'
+    html+='<div style="display:grid;grid-template-columns:58px 1fr 1fr 1fr;gap:8px;padding:6px 2px;border-bottom:1px solid var(--border);align-items:center;font-size:12px;'+(isToday?'background:var(--highlight-bg);border-radius:6px':'')+'">'+
+      '<div style="line-height:1.3"><div style="font-weight:600;color:var(--text)">'+d.date.slice(5)+'</div><div style="font-size:9px;color:var(--text-muted)">周'+d.weekday+'</div></div>'+
+      '<div style="text-align:center;line-height:1.3"><span style="color:var(--green);font-weight:600">'+d.work_hours+'</span><span style="color:var(--text-muted);font-size:9px">h</span><span style="color:var(--text-muted);font-size:9px"> / </span><span style="color:var(--blue);font-weight:600">'+d.active_hours+'</span><span style="color:var(--text-muted);font-size:9px">h</span></div>'+
+      '<div style="text-align:center;line-height:1.3"><span style="color:var(--text2);font-weight:600">'+d.departure_count+'</span><span style="color:var(--text-muted);font-size:9px">次 </span><span style="color:var(--text2);font-weight:600">'+d.slack_hours+'</span><span style="color:var(--text-muted);font-size:9px">h</span></div>'+
+      '<div style="text-align:center;color:var(--gold);font-weight:700;font-size:13px">¥'+fm(d.slack_income)+'</div></div>'
   }
   html+='</div>'
   document.getElementById('reportPanel').innerHTML=html
@@ -661,7 +661,7 @@ def main():
 
     try:
         window = webview.create_window(
-            title="渔夫日记", html=html, width=280, height=470,
+            title="渔夫日记", html=html, width=320, height=490,
             frameless=True, easy_drag=True, on_top=True,
             background_color="#000000", js_api=api
         )
