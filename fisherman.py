@@ -248,24 +248,35 @@ class DataManager:
             return self._aggregate_dates(first, today + timedelta(days=1))
 
     def get_last7_detail(self):
-        """返回最近7天每日明细，含当天"""
+        """返回有数据的最近最多7天，按日期降序，跳过空天"""
         with self.lock:
             r = self.settings["hourly_rate"]
-            today = date.today()
             days = []
-            for i in range(6, -1, -1):
-                d = today - timedelta(days=i)
-                ds = d.isoformat()
-                if ds == self.today_date:
-                    ws = min(self.work_sec, self.settings["max_hours"] * 3600)
-                    acs = min(self.active_sec, self.settings["max_hours"] * 3600)
-                    dc = self.departure_count
-                elif ds in self.history:
-                    v = self.history[ds]
-                    ws = v["work_seconds"]; acs = v["active_seconds"]
-                    dc = v.get("departure_count", 0)
-                else:
-                    ws = 0; acs = 0; dc = 0
+            # 当天（有数据才加入）
+            if self.work_sec > 0:
+                ws = min(self.work_sec, self.settings["max_hours"] * 3600)
+                acs = min(self.active_sec, self.settings["max_hours"] * 3600)
+                dc = self.departure_count
+                ss = max(0, ws - acs)
+                days.append({
+                    "date": self.today_date,
+                    "weekday": ["日","一","二","三","四","五","六"][date.today().weekday()],
+                    "work_hours": round(ws / 3600.0, 1),
+                    "active_hours": round(acs / 3600.0, 1),
+                    "slack_hours": round(ss / 3600.0, 1),
+                    "departure_count": dc,
+                    "slack_income": round(ss / 3600.0 * r, 2),
+                })
+            # 历史记录（只取有数据的）
+            for ds, v in self.history.items():
+                if v["work_seconds"] <= 0:
+                    continue
+                try:
+                    d = date.fromisoformat(ds)
+                except:
+                    continue
+                ws = v["work_seconds"]; acs = v["active_seconds"]
+                dc = v.get("departure_count", 0)
                 ss = max(0, ws - acs)
                 days.append({
                     "date": ds,
@@ -276,7 +287,9 @@ class DataManager:
                     "departure_count": dc,
                     "slack_income": round(ss / 3600.0 * r, 2),
                 })
-            return days
+            # 按日期降序，取前7
+            days.sort(key=lambda x: x["date"], reverse=True)
+            return days[:7]
 
 # ── Timer Thread ──
 class Timer(threading.Thread):
@@ -421,7 +434,7 @@ html,body{font-family:'Microsoft YaHei',sans-serif;background:transparent;width:
 .hero-sub-label{font-size:9px;color:var(--text-muted)}
 .divider{height:1px;background:var(--divider);margin:2px 14px;flex-shrink:0}
 .detail-section{padding:0 14px 4px;position:relative;z-index:1;flex-shrink:0}
-.detail-row{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-radius:8px;margin-bottom:2px;background:var(--bg-card)}
+.detail-row{display:flex;align-items:center;justify-content:space-between;padding:6px 16px;border-radius:8px;margin-bottom:2px;background:var(--bg-card)}
 .detail-left{display:flex;align-items:center;gap:6px}
 .detail-icon{font-size:11px;opacity:0.6}
 .detail-label{font-size:10px;color:var(--text3)}

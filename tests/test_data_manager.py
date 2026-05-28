@@ -130,10 +130,20 @@ class TestDataManager(unittest.TestCase):
         self.assertIn("departure_count", m)
 
     def test_last7_detail(self):
-        """测试近7日返回每日明细列表"""
+        """测试近7日返回有数据的最近天数明细"""
+        from datetime import date, timedelta
+        # 模拟历史数据
+        self.dm.history[(date.today() - timedelta(days=1)).isoformat()] = {
+            "work_seconds": 3600, "active_seconds": 1800, "departure_count": 1,
+        }
+        self.dm.history[(date.today() - timedelta(days=3)).isoformat()] = {
+            "work_seconds": 7200, "active_seconds": 3600, "departure_count": 2,
+        }
         l7 = self.dm.get_last7_detail()
         self.assertIsInstance(l7, list)
-        self.assertGreater(len(l7), 0)
+        self.assertEqual(len(l7), 2)  # 只有2天有数据
+        # 按日期降序
+        self.assertTrue(l7[0]["date"] > l7[1]["date"])
         for d in l7:
             self.assertIn("date", d)
             self.assertIn("weekday", d)
@@ -244,8 +254,13 @@ class TestAPI(unittest.TestCase):
 
     def test_get_last7_detail_api(self):
         """测试 API 近7日每日明细"""
+        from datetime import date, timedelta
+        self.api.dm.history[(date.today() - timedelta(days=1)).isoformat()] = {
+            "work_seconds": 3600, "active_seconds": 1800, "departure_count": 0,
+        }
         l7 = self.api.get_last7_detail()
         self.assertIsInstance(l7, list)
+        self.assertEqual(len(l7), 1)
         self.assertTrue(any("date" in d for d in l7))
 
 
