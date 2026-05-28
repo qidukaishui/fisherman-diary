@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
-title 渔夫日记 - 安装程序
+title 渔夫日记 v2.0 - 安装程序
 
 echo ===============================================
-echo     渔夫日记 Fisherman's Diary - 安装程序
-echo     (免安装 · 免Python · 纯EXE)
+echo     渔夫日记 Fisherman's Diary v2.0 - 安装程序
+echo     (便携版 · 免安装 · 数据随身)
 echo ===============================================
 echo.
 
@@ -34,7 +34,7 @@ echo 已创建开机启动项
 echo.
 echo [3/3] 创建桌面快捷方式...
 set "DESKTOP=%USERPROFILE%\Desktop"
-powershell -Command "$s=(New-Object -COM WScript.Shell).CreateShortcut('%DESKTOP%\渔夫日记.lnk');$s.TargetPath='%INSTALL_DIR%\FishermanDiary.exe';$s.WorkingDirectory='%INSTALL_DIR%';$s.Description='摸鱼收入追踪悬浮窗';$s.Save()" 2>nul
+powershell -Command "$s=(New-Object -COM WScript.Shell).CreateShortcut('%DESKTOP%\渔夫日记.lnk');$s.TargetPath='%INSTALL_DIR%\FishermanDiary.exe';$s.WorkingDirectory='%INSTALL_DIR%';$s.Description='摸鱼收入追踪悬浮窗 v2.0';$s.Save()" 2>nul
 echo 已创建桌面快捷方式
 
 echo.
@@ -43,6 +43,8 @@ echo    安装完成！
 echo.
 echo    程序已安装到: %INSTALL_DIR%
 echo    双击桌面「渔夫日记」启动
-echo    数据存储于: %%LOCALAPPDATA%%\FishermanDiary\
+echo    数据存储于 EXE 同目录 data\ 下（便携随身）
+echo    
+echo    v2.0 新功能：深色/浅色主题 | 最小化 | 退出按钮
 echo ===============================================
 pause

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""渔夫日记 Fisherman's Diary - Windows 摸鱼收入追踪器"""
+"""渔夫日记 Fisherman's Diary v2.0 - Windows 摸鱼收入追踪器"""
 
-import ctypes, json, os, sys, threading, time
+import atexit, ctypes, json, os, sys, threading, time
 from ctypes import wintypes
 from datetime import date, timedelta
 from typing import Any
@@ -14,9 +14,33 @@ except ImportError:
     import webview
 
 APP_NAME = "FishermanDiary"
-DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), APP_NAME)
+DEFAULTS = {"hourly_rate": 100, "max_hours": 8, "idle_threshold": 30, "theme": "dark"}
+
+# ── Data Directory: exe-relative with fallback ──
+def _get_app_dir() -> str:
+    """获取程序所在目录（兼容 PyInstaller 打包）"""
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+def _get_data_dir() -> str:
+    """获取数据目录，优先 exe 同目录 data/，不可写则回退 LOCALAPPDATA"""
+    app_dir = _get_app_dir()
+    data_dir = os.path.join(app_dir, "data")
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        test = os.path.join(data_dir, ".writetest")
+        with open(test, "w") as f:
+            f.write("ok")
+        os.remove(test)
+        return data_dir
+    except (OSError, PermissionError):
+        fallback = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), APP_NAME)
+        os.makedirs(fallback, exist_ok=True)
+        return fallback
+
+DATA_DIR = _get_data_dir()
 DATA_FILE = os.path.join(DATA_DIR, "data.json")
-DEFAULTS = {"hourly_rate": 100, "max_hours": 8, "idle_threshold": 30}
 
 # ── Idle Detection ──
 class LASTINPUTINFO(ctypes.Structure):
@@ -41,36 +65,75 @@ class DataManager:
         self.history = {}
         os.makedirs(DATA_DIR, exist_ok=True)
         self._load()
+        atexit.register(self._safe_save)
 
     def _load(self):
         try:
-            with open(DATA_FILE,"r",encoding="utf-8") as f: data = json.load(f)
-        except: data = {}
-        self.settings = {**DEFAULTS, **data.get("settings",{})}
-        self.history = data.get("history",{})
-        saved = data.get("today_date","")
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except:
+            data = {}
+        self.settings = {**DEFAULTS, **data.get("settings", {})}
+        self.history = data.get("history", {})
+        saved = data.get("today_date", "")
         today = date.today().isoformat()
         if saved == today:
             self.today_date = today
-            self.work_sec = data.get("work_seconds",0)
-            self.active_sec = data.get("active_seconds",0)
+            self.work_sec = data.get("work_seconds", 0)
+            self.active_sec = data.get("active_seconds", 0)
         else:
-            if saved and data.get("work_seconds",0) > 0:
-                self.history[saved] = {"work_seconds": data.get("work_seconds",0), "active_seconds": data.get("active_seconds",0)}
+            if saved and data.get("work_seconds", 0) > 0:
+                self.history[saved] = {
+                    "work_seconds": data.get("work_seconds", 0),
+                    "active_seconds": data.get("active_seconds", 0),
+                }
             self.today_date = today; self.work_sec = 0; self.active_sec = 0
             self.save()
 
-    def save(self):
-        with self.lock:
-            try:
-                with open(DATA_FILE,"w",encoding="utf-8") as f:
-                    json.dump({"settings":self.settings,"today_date":self.today_date,
-                        "work_seconds":self.work_sec,"active_seconds":self.active_sec,
-                        "history":self.history}, f, ensure_ascii=False, indent=2)
-            except OSError: pass
+    def _safe_save(self):
+        """atexit 回调：尝试保存数据，静默失败"""
+        try:
+            self._write_atomic()
+        except Exception:
+            pass
 
-    def update_settings(self, ns): 
-        with self.lock: self.settings.update(ns)
+    def _write_atomic(self):
+        """原子写入：先写临时文件，成功后再 replace"""
+        tmp = DATA_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "settings": self.settings,
+                    "today_date": self.today_date,
+                    "work_seconds": self.work_sec,
+                    "active_seconds": self.active_sec,
+                    "history": self.history,
+                },
+                f,
+                ensure_ascii=False,
+                indent=2,
+            )
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, DATA_FILE)
+
+    def save(self):
+        """保存数据，带一次重试的原子写入"""
+        with self.lock:
+            for attempt in range(2):
+                try:
+                    self._write_atomic()
+                    return
+                except OSError:
+                    if attempt == 0:
+                        time.sleep(0.1)  # 短暂等待后重试
+                    else:
+                        # 两次都失败，不再抛出，避免崩溃
+                        pass
+
+    def update_settings(self, ns):
+        with self.lock:
+            self.settings.update(ns)
         self.save()
 
     def get_state(self):
@@ -78,143 +141,264 @@ class DataManager:
             r = self.settings["hourly_rate"]; mh = self.settings["max_hours"]
             mx = mh * 3600; it = self.settings["idle_threshold"] * 60
             ws = min(self.work_sec, mx); acs = min(self.active_sec, mx)
-            wi = ws/3600.0*r; ai = acs/3600.0*r; si = max(0.0, wi-ai)
-            ss = max(0, ws-acs); pct = min(ws/mx*100,100) if mx>0 else 0
+            wi = ws / 3600.0 * r; ai = acs / 3600.0 * r; si = max(0.0, wi - ai)
+            ss = max(0, ws - acs); pct = min(ws / mx * 100, 100) if mx > 0 else 0
         idle_s = get_idle_seconds()
-        return {"work_seconds":ws,"active_seconds":acs,"idle_seconds":round(idle_s,1),
-            "is_idle":idle_s>=it,"work_income":round(wi,2),"active_income":round(ai,2),
-            "slack_income":round(si,2),"slack_seconds":ss,"progress_pct":round(pct,1),
-            "max_income":round(mh*r,2),"settings":dict(self.settings),
-            "today_date":self.today_date}
+        return {
+            "work_seconds": ws, "active_seconds": acs,
+            "idle_seconds": round(idle_s, 1),
+            "is_idle": idle_s >= it,
+            "work_income": round(wi, 2), "active_income": round(ai, 2),
+            "slack_income": round(si, 2), "slack_seconds": ss,
+            "progress_pct": round(pct, 1),
+            "max_income": round(mh * r, 2),
+            "settings": dict(self.settings),
+            "today_date": self.today_date,
+        }
 
     def add_second(self):
         with self.lock:
             today = date.today().isoformat()
             if today != self.today_date:
-                if self.work_sec > 0: self.history[self.today_date] = {"work_seconds":self.work_sec,"active_seconds":self.active_sec}
+                if self.work_sec > 0:
+                    self.history[self.today_date] = {
+                        "work_seconds": self.work_sec,
+                        "active_seconds": self.active_sec,
+                    }
                 self.today_date = today; self.work_sec = 0; self.active_sec = 0
-            mx = self.settings["max_hours"]*3600; it = self.settings["idle_threshold"]*60
-            if self.work_sec < mx: self.work_sec += 1
-            if get_idle_seconds() < it and self.active_sec < mx: self.active_sec += 1
+            mx = self.settings["max_hours"] * 3600
+            it = self.settings["idle_threshold"] * 60
+            if self.work_sec < mx:
+                self.work_sec += 1
+            if get_idle_seconds() < it and self.active_sec < mx:
+                self.active_sec += 1
 
     def get_history(self):
         with self.lock:
             result = []; r = self.settings["hourly_rate"]
             for d, v in sorted(self.history.items(), reverse=True):
-                wi = v["work_seconds"]/3600.0*r; ai = v["active_seconds"]/3600.0*r
-                result.append({"date":d,"work_seconds":v["work_seconds"],"active_seconds":v["active_seconds"],
-                    "slack_seconds":max(0,v["work_seconds"]-v["active_seconds"]),
-                    "work_income":round(wi,2),"active_income":round(ai,2),
-                    "slack_income":round(max(0.0,wi-ai),2),
-                    "work_capped":v["work_seconds"]>=self.settings["max_hours"]*3600})
+                wi = v["work_seconds"] / 3600.0 * r
+                ai = v["active_seconds"] / 3600.0 * r
+                result.append({
+                    "date": d,
+                    "work_seconds": v["work_seconds"],
+                    "active_seconds": v["active_seconds"],
+                    "slack_seconds": max(0, v["work_seconds"] - v["active_seconds"]),
+                    "work_income": round(wi, 2),
+                    "active_income": round(ai, 2),
+                    "slack_income": round(max(0.0, wi - ai), 2),
+                    "work_capped": v["work_seconds"] >= self.settings["max_hours"] * 3600,
+                })
             return result
 
     def get_weekly_summary(self):
         with self.lock:
             r = self.settings["hourly_rate"]; today = date.today()
             monday = today - timedelta(days=today.weekday())
-            tw = self.work_sec/3600.0*r; ta = self.active_sec/3600.0*r
+            tw = self.work_sec / 3600.0 * r; ta = self.active_sec / 3600.0 * r
             for d, v in self.history.items():
-                try: dt = date.fromisoformat(d)
-                except: continue
-                if monday <= dt < today: tw += v["work_seconds"]/3600.0*r; ta += v["active_seconds"]/3600.0*r
-            return {"work_income":round(tw,2),"active_income":round(ta,2),"slack_income":round(max(0.0,tw-ta),2)}
+                try:
+                    dt = date.fromisoformat(d)
+                except:
+                    continue
+                if monday <= dt < today:
+                    tw += v["work_seconds"] / 3600.0 * r
+                    ta += v["active_seconds"] / 3600.0 * r
+            return {
+                "work_income": round(tw, 2),
+                "active_income": round(ta, 2),
+                "slack_income": round(max(0.0, tw - ta), 2),
+            }
 
 # ── Timer Thread ──
 class Timer(threading.Thread):
-    def __init__(self, dm): super().__init__(daemon=True); self.dm = dm; self._s = threading.Event(); self.tick = 0
+    def __init__(self, dm):
+        super().__init__(daemon=True); self.dm = dm
+        self._s = threading.Event(); self.tick = 0
+
     def run(self):
         while not self._s.wait(1.0):
-            try: self.dm.add_second(); self.tick += 1
-            except: pass
-    def stop(self): self._s.set(); self.dm.save()
+            try:
+                self.dm.add_second(); self.tick += 1
+                if self.tick % 30 == 0:
+                    self.dm.save()  # 每30秒自动落盘
+            except:
+                pass
+
+    def stop(self):
+        self._s.set(); self.dm.save()
 
 # ── API ──
 class API:
-    def __init__(self, dm): self.dm = dm
-    def get_state(self): return self.dm.get_state()
-    def get_settings(self): return dict(self.dm.settings)
-    def save_settings(self, hourly_rate, max_hours, idle_threshold):
-        r = max(10, min(1000, int(hourly_rate))); h = max(1, min(10, int(max_hours))); i = max(1, min(120, int(idle_threshold)))
-        self.dm.update_settings({"hourly_rate":r,"max_hours":h,"idle_threshold":i})
-        return {"success":True,"settings":dict(self.dm.settings)}
-    def get_history(self): return self.dm.get_history()
-    def get_weekly_summary(self): return self.dm.get_weekly_summary()
+    def __init__(self, dm):
+        self.dm = dm
+        self._window = None
 
-# ── HTML ──
-HTML = r"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><style>
+    def get_state(self):
+        return self.dm.get_state()
+
+    def get_settings(self):
+        return dict(self.dm.settings)
+
+    def save_settings(self, hourly_rate, max_hours, idle_threshold):
+        r = max(10, min(1000, int(hourly_rate)))
+        h = max(1, min(10, int(max_hours)))
+        i = max(1, min(120, int(idle_threshold)))
+        self.dm.update_settings({"hourly_rate": r, "max_hours": h, "idle_threshold": i})
+        return {"success": True, "settings": dict(self.dm.settings)}
+
+    def get_history(self):
+        return self.dm.get_history()
+
+    def get_weekly_summary(self):
+        return self.dm.get_weekly_summary()
+
+    def minimize(self):
+        """最小化窗口"""
+        if self._window:
+            self._window.minimize()
+
+    def close_app(self):
+        """保存数据并退出"""
+        self.dm.save()
+        if self._window:
+            self._window.destroy()
+
+    def get_theme(self):
+        """获取当前主题"""
+        return self.dm.settings.get("theme", "dark")
+
+    def set_theme(self, theme):
+        """设置主题并保存"""
+        t = theme if theme in ("dark", "light") else "dark"
+        self.dm.update_settings({"theme": t})
+        return {"success": True, "theme": t}
+
+# ── HTML Template ──
+HTML_CSS = r"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><style>
+/* ── CSS Variables: Theme System ── */
+:root, [data-theme="dark"]{
+  --bg:#1a1a2e;--bg2:#16162a;--bg-card:rgba(255,255,255,0.02);--bg-card-hover:rgba(255,255,255,0.04);
+  --bg-input:rgba(255,255,255,0.06);--text:rgba(255,255,255,0.7);--text2:rgba(255,255,255,0.45);
+  --text3:rgba(255,255,255,0.35);--text-muted:rgba(255,255,255,0.18);
+  --gold:#fbbf24;--gold-dim:rgba(251,191,36,0.6);--gold-glow:rgba(251,191,36,0.25);
+  --green:#34d399;--green-glow:rgba(52,211,153,0.5);--blue:#60a5fa;--red:#f87171;
+  --border:rgba(255,255,255,0.06);--border-light:rgba(255,255,255,0.08);--border-medium:rgba(255,255,255,0.1);
+  --border-gold:rgba(251,191,36,0.12);--hero-bg:linear-gradient(135deg,rgba(251,191,36,0.12),rgba(245,158,11,0.06),rgba(239,68,68,0.04));
+  --hero-glow:radial-gradient(circle,rgba(251,191,36,0.15),transparent 70%);
+  --progress-bg:rgba(255,255,255,0.04);--progress-fill:linear-gradient(90deg,#34d399,#60a5fa);
+  --divider:linear-gradient(90deg,transparent,rgba(255,255,255,0.05),transparent);
+  --modal-bg:linear-gradient(145deg,#1a1a2e,#16162a);--modal-backdrop:rgba(0,0,0,0.5);
+  --action-settings-bg:rgba(255,255,255,0.04);--action-settings-text:rgba(255,255,255,0.4);
+  --action-report-bg:linear-gradient(135deg,rgba(96,165,250,0.15),rgba(59,130,246,0.1));
+  --action-report-text:#93c5fd;--highlight-bg:rgba(251,191,36,0.04);--highlight-border:rgba(251,191,36,0.08);
+  --btn-cancel-bg:rgba(255,255,255,0.08);--btn-cancel-text:rgba(255,255,255,0.5);--input-text:#cdd6f4;
+  --settings-action-bg:rgba(255,255,255,0.04);--settings-action-text:rgba(255,255,255,0.4);
+  --title-bar-bg:linear-gradient(180deg,rgba(255,255,255,0.03),transparent);
+  --report-close-bg:rgba(239,68,68,0.1);
+}
+[data-theme="light"]{
+  --bg:#f0f2f5;--bg2:#ffffff;--bg-card:rgba(0,0,0,0.02);--bg-card-hover:rgba(0,0,0,0.05);
+  --bg-input:rgba(0,0,0,0.04);--text:rgba(0,0,0,0.75);--text2:rgba(0,0,0,0.5);
+  --text3:rgba(0,0,0,0.4);--text-muted:rgba(0,0,0,0.22);
+  --gold:#b8860b;--gold-dim:rgba(184,134,11,0.75);--gold-glow:rgba(184,134,11,0.15);
+  --green:#059669;--green-glow:rgba(5,150,105,0.3);--blue:#2563eb;--red:#dc2626;
+  --border:rgba(0,0,0,0.06);--border-light:rgba(0,0,0,0.08);--border-medium:rgba(0,0,0,0.1);
+  --border-gold:rgba(184,134,11,0.2);
+  --hero-bg:linear-gradient(135deg,rgba(184,134,11,0.1),rgba(184,134,11,0.05),rgba(220,38,38,0.04));
+  --hero-glow:radial-gradient(circle,rgba(184,134,11,0.12),transparent 70%);
+  --progress-bg:rgba(0,0,0,0.06);--progress-fill:linear-gradient(90deg,#059669,#2563eb);
+  --divider:linear-gradient(90deg,transparent,rgba(0,0,0,0.06),transparent);
+  --modal-bg:linear-gradient(145deg,#f8f9fa,#ffffff);--modal-backdrop:rgba(0,0,0,0.3);
+  --action-settings-bg:rgba(0,0,0,0.04);--action-settings-text:rgba(0,0,0,0.5);
+  --action-report-bg:linear-gradient(135deg,rgba(37,99,235,0.1),rgba(37,99,235,0.06));
+  --action-report-text:#2563eb;--highlight-bg:rgba(184,134,11,0.06);--highlight-border:rgba(184,134,11,0.12);
+  --btn-cancel-bg:rgba(0,0,0,0.06);--btn-cancel-text:rgba(0,0,0,0.5);--input-text:#1f2937;
+  --settings-action-bg:rgba(0,0,0,0.04);--settings-action-text:rgba(0,0,0,0.5);
+  --title-bar-bg:linear-gradient(180deg,rgba(0,0,0,0.03),transparent);
+  --report-close-bg:rgba(239,68,68,0.08);
+}
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{font-family:'Microsoft YaHei',sans-serif;background:transparent;width:280px;height:470px;overflow:hidden;user-select:none}
-.float-window{width:280px;height:470px;background:linear-gradient(145deg,#1a1a2e 0%,#16162a 100%);display:flex;flex-direction:column;overflow:hidden;position:relative}
-.float-window::before{content:'';position:absolute;top:0;left:0;right:0;height:40px;background:linear-gradient(180deg,rgba(255,255,255,0.03) 0%,transparent 100%);pointer-events:none;z-index:0}
-.title-bar{display:flex;align-items:center;padding:10px 14px;position:relative;z-index:1;flex-shrink:0}
+.float-window{width:280px;height:470px;background:linear-gradient(145deg,var(--bg) 0%,var(--bg2) 100%);display:flex;flex-direction:column;overflow:hidden;position:relative}
+.float-window::before{content:'';position:absolute;top:0;left:0;right:0;height:40px;background:var(--title-bar-bg);pointer-events:none;z-index:0}
+.title-bar{display:flex;align-items:center;padding:8px 12px;position:relative;z-index:1;flex-shrink:0}
 .title-left{display:flex;align-items:center;gap:8px}
-.status-dot{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 12px rgba(52,211,153,0.5);animation:pulse 2.5s ease-in-out infinite;transition:background 0.3s,box-shadow 0.3s;flex-shrink:0}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green-glow);animation:pulse 2.5s ease-in-out infinite;transition:background 0.3s,box-shadow 0.3s;flex-shrink:0}
 @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:0.6;transform:scale(0.8)}}
-.status-dot.away{background:#fbbf24;box-shadow:0 0 12px rgba(251,191,36,0.4)}
-.title-text{color:rgba(255,255,255,0.7);font-size:12px;font-weight:500}
+.status-dot.away{background:var(--gold);box-shadow:0 0 12px var(--gold-glow)}
+.title-text{color:var(--text);font-size:12px;font-weight:500}
+.title-right{display:flex;align-items:center;gap:3px;margin-left:auto}
+.title-btn{width:22px;height:22px;border-radius:5px;border:none;cursor:pointer;font-size:10px;display:flex;align-items:center;justify-content:center;background:transparent;color:var(--text3);font-family:inherit;transition:all 0.15s;line-height:1;padding:0;-webkit-app-region:no-drag}
+.title-btn:hover{background:var(--bg-card-hover);color:var(--text)}
+.title-btn.close:hover{background:rgba(239,68,68,0.2);color:#f87171}
 .progress-bar-container{padding:0 14px 6px;position:relative;z-index:1;flex-shrink:0}
-.progress-bar{width:100%;height:3px;background:rgba(255,255,255,0.04);border-radius:2px;overflow:hidden}
-.progress-fill{height:100%;background:linear-gradient(90deg,#34d399,#60a5fa);border-radius:2px;transition:width 0.5s ease}
-.progress-label{display:flex;justify-content:space-between;font-size:8px;color:rgba(255,255,255,0.18);margin-top:3px;font-family:Consolas,monospace}
+.progress-bar{width:100%;height:3px;background:var(--progress-bg);border-radius:2px;overflow:hidden}
+.progress-fill{height:100%;background:var(--progress-fill);border-radius:2px;transition:width 0.5s ease}
+.progress-label{display:flex;justify-content:space-between;font-size:8px;color:var(--text-muted);margin-top:3px;font-family:Consolas,monospace}
 .hero-section{padding:6px 14px 6px;position:relative;z-index:1;flex-shrink:0}
-.hero-card{border-radius:14px;padding:14px 16px;position:relative;overflow:hidden;background:linear-gradient(135deg,rgba(251,191,36,0.12) 0%,rgba(245,158,11,0.06) 50%,rgba(239,68,68,0.04) 100%);border:1px solid rgba(251,191,36,0.12)}
-.hero-card::before{content:'';position:absolute;top:-30px;right:-30px;width:80px;height:80px;background:radial-gradient(circle,rgba(251,191,36,0.15) 0%,transparent 70%);border-radius:50%}
-.hero-label{font-size:11px;color:rgba(255,255,255,0.45);display:flex;align-items:center;gap:6px;position:relative;z-index:1;margin-bottom:4px}
-.hero-value{font-size:34px;font-weight:700;color:#fbbf24;text-shadow:0 0 30px rgba(251,191,36,0.25);position:relative;z-index:1;line-height:1.1}
+.hero-card{border-radius:14px;padding:14px 16px;position:relative;overflow:hidden;background:var(--hero-bg);border:1px solid var(--border-gold)}
+.hero-card::before{content:'';position:absolute;top:-30px;right:-30px;width:80px;height:80px;background:var(--hero-glow);border-radius:50%}
+.hero-label{font-size:11px;color:var(--text2);display:flex;align-items:center;gap:6px;position:relative;z-index:1;margin-bottom:4px}
+.hero-value{font-size:34px;font-weight:700;color:var(--gold);text-shadow:0 0 30px var(--gold-glow);position:relative;z-index:1;line-height:1.1}
 .hero-value .currency{font-size:16px;font-weight:500;opacity:0.7;margin-right:1px;vertical-align:super;position:relative;top:-6px}
 .hero-sub{display:flex;align-items:center;gap:6px;margin-top:4px;position:relative;z-index:1}
-.hero-sub-time{font-size:12px;color:rgba(251,191,36,0.6);font-family:Consolas,monospace}
-.hero-sub-label{font-size:9px;color:rgba(255,255,255,0.2)}
-.divider{height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.05),transparent);margin:2px 14px;flex-shrink:0}
+.hero-sub-time{font-size:12px;color:var(--gold-dim);font-family:Consolas,monospace}
+.hero-sub-label{font-size:9px;color:var(--text-muted)}
+.divider{height:1px;background:var(--divider);margin:2px 14px;flex-shrink:0}
 .detail-section{padding:0 14px 4px;position:relative;z-index:1;flex-shrink:0}
-.detail-row{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-radius:8px;margin-bottom:2px;background:rgba(255,255,255,0.02)}
+.detail-row{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-radius:8px;margin-bottom:2px;background:var(--bg-card)}
 .detail-left{display:flex;align-items:center;gap:6px}
 .detail-icon{font-size:11px;opacity:0.6}
-.detail-label{font-size:10px;color:rgba(255,255,255,0.35)}
+.detail-label{font-size:10px;color:var(--text3)}
 .detail-right{text-align:right}
 .detail-amount{font-size:14px;font-weight:600}
-.detail-amount.green{color:#34d399}.detail-amount.blue{color:#60a5fa}
-.detail-time{font-size:9px;color:rgba(255,255,255,0.18);font-family:Consolas,monospace;margin-top:1px}
+.detail-amount.green{color:var(--green)}.detail-amount.blue{color:var(--blue)}
+.detail-time{font-size:9px;color:var(--text-muted);font-family:Consolas,monospace;margin-top:1px}
 .action-bar{padding:10px 14px;display:flex;justify-content:center;gap:8px;position:relative;z-index:1;flex-shrink:0}
 .action-btn{padding:6px 18px;border-radius:8px;font-size:11px;cursor:pointer;border:none;font-family:inherit;font-weight:500;transition:all 0.2s;display:flex;align-items:center;gap:5px}
-.action-btn.report{background:linear-gradient(135deg,rgba(96,165,250,0.15) 0%,rgba(59,130,246,0.1) 100%);color:#93c5fd;border:1px solid rgba(96,165,250,0.15)}
-.action-btn.report:hover{background:linear-gradient(135deg,rgba(96,165,250,0.25) 0%,rgba(59,130,246,0.15) 100%)}
-.action-btn.settings{background:rgba(255,255,255,0.04);color:rgba(255,255,255,0.4);border:1px solid rgba(255,255,255,0.06)}
-.action-btn.settings:hover{background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.6)}
-.report-panel{width:360px;max-height:460px;overflow-y:auto;background:linear-gradient(145deg,#1a1a2e 0%,#16162a 100%);border-radius:16px;border:1px solid rgba(255,255,255,0.08);box-shadow:0 20px 60px rgba(0,0,0,0.8)}
-.report-panel::-webkit-scrollbar{width:3px}.report-panel::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.1);border-radius:2px}
-.report-header{padding:14px 18px;border-bottom:1px solid rgba(255,255,255,0.04);display:flex;justify-content:space-between;align-items:center}
-.report-header h3{color:rgba(255,255,255,0.8);font-size:14px;font-weight:600}
-.report-close{width:26px;height:26px;border-radius:8px;background:rgba(239,68,68,0.1);display:flex;align-items:center;justify-content:center;color:#f87171;font-size:11px;cursor:pointer}.report-close:hover{background:rgba(239,68,68,0.2)}
-.report-date{padding:12px 18px;border-bottom:1px solid rgba(255,255,255,0.03)}.report-date.today{background:rgba(251,191,36,0.03)}
+.action-btn.report{background:var(--action-report-bg);color:var(--action-report-text);border:1px solid rgba(96,165,250,0.15)}
+.action-btn.report:hover{filter:brightness(1.3)}
+.action-btn.settings{background:var(--action-settings-bg);color:var(--action-settings-text);border:1px solid var(--border)}
+.action-btn.settings:hover{background:var(--bg-card-hover);color:var(--text)}
+.report-panel{width:360px;max-height:460px;overflow-y:auto;background:var(--modal-bg);border-radius:16px;border:1px solid var(--border-light);box-shadow:0 20px 60px rgba(0,0,0,0.3)}
+.report-panel::-webkit-scrollbar{width:3px}.report-panel::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.report-header{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.report-header h3{color:var(--text);font-size:14px;font-weight:600}
+.report-close{width:26px;height:26px;border-radius:8px;background:var(--report-close-bg);display:flex;align-items:center;justify-content:center;color:var(--red);font-size:11px;cursor:pointer}.report-close:hover{background:rgba(239,68,68,0.2)}
+.report-date{padding:12px 18px;border-bottom:1px solid var(--border)}.report-date.today{background:var(--highlight-bg)}
 .date-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
-.date-label{color:rgba(255,255,255,0.5);font-size:12px;font-weight:500}.date-total{color:#fbbf24;font-size:13px;font-weight:600}
+.date-label{color:var(--text);font-size:12px;font-weight:500}.date-total{color:var(--gold);font-size:13px;font-weight:600}
 .report-items{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
-.report-item{background:rgba(255,255,255,0.02);border-radius:8px;padding:10px 12px}
-.report-item.highlight{background:rgba(251,191,36,0.06);border:1px solid rgba(251,191,36,0.1)}
-.item-label{color:rgba(255,255,255,0.35);font-size:10px;margin-bottom:3px}
-.item-value{font-size:14px;font-weight:600}.item-value.green{color:#34d399}.item-value.blue{color:#60a5fa}.item-value.gold{color:#fbbf24}
-.item-time{color:rgba(255,255,255,0.2);font-size:10px;font-family:Consolas,monospace;margin-top:2px}.item-capped{color:#34d399;font-size:9px;margin-left:4px}
-.report-summary{padding:12px 18px;background:rgba(251,191,36,0.04);border-top:1px solid rgba(251,191,36,0.08);display:flex;justify-content:space-between;align-items:center}
-.summary-label{color:rgba(255,255,255,0.5);font-size:12px;font-weight:500}.summary-value{color:#fbbf24;font-size:18px;font-weight:700}.summary-sub{font-size:10px;color:rgba(255,255,255,0.3);margin-top:2px}
-.settings-panel{width:280px;background:linear-gradient(145deg,#1a1a2e 0%,#16162a 100%);border-radius:16px;border:1px solid rgba(255,255,255,0.08);box-shadow:0 20px 60px rgba(0,0,0,0.8)}
+.report-item{background:var(--bg-card);border-radius:8px;padding:10px 12px}
+.report-item.highlight{background:var(--highlight-bg);border:1px solid var(--highlight-border)}
+.item-label{color:var(--text3);font-size:10px;margin-bottom:3px}
+.item-value{font-size:14px;font-weight:600}.item-value.green{color:var(--green)}.item-value.blue{color:var(--blue)}.item-value.gold{color:var(--gold)}
+.item-time{color:var(--text-muted);font-size:10px;font-family:Consolas,monospace;margin-top:2px}.item-capped{color:var(--green);font-size:9px;margin-left:4px}
+.report-summary{padding:12px 18px;background:var(--highlight-bg);border-top:1px solid var(--highlight-border);display:flex;justify-content:space-between;align-items:center}
+.summary-label{color:var(--text);font-size:12px;font-weight:500}.summary-value{color:var(--gold);font-size:18px;font-weight:700}.summary-sub{font-size:10px;color:var(--text3);margin-top:2px}
+.settings-panel{width:280px;background:var(--modal-bg);border-radius:16px;border:1px solid var(--border-light);box-shadow:0 20px 60px rgba(0,0,0,0.3)}
 .settings-body{padding:24px;display:flex;flex-direction:column;gap:14px}
-.settings-body h3{color:rgba(255,255,255,0.8);font-size:16px;font-weight:600;text-align:center;margin-bottom:6px}
+.settings-body h3{color:var(--text);font-size:16px;font-weight:600;text-align:center;margin-bottom:6px}
 .settings-field{display:flex;flex-direction:column;gap:4px}
-.settings-field label{color:rgba(255,255,255,0.5);font-size:12px}
-.settings-field input{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:8px 10px;color:#cdd6f4;font-size:14px;font-family:inherit;outline:none}.settings-field input:focus{border-color:rgba(96,165,250,0.4)}
+.settings-field label{color:var(--text);font-size:12px}
+.settings-field input{background:var(--bg-input);border:1px solid var(--border-medium);border-radius:8px;padding:8px 10px;color:var(--input-text);font-size:14px;font-family:inherit;outline:none}.settings-field input:focus{border-color:rgba(96,165,250,0.4)}
 .settings-actions{display:flex;gap:10px;justify-content:center;margin-top:4px}
 .settings-actions button{padding:8px 28px;border-radius:8px;border:none;font-size:13px;font-family:inherit;font-weight:600;cursor:pointer}
-.settings-actions .btn-save{background:#34d399;color:#1a1a2e}.settings-actions .btn-save:hover{background:#2dc28c}
-.settings-actions .btn-cancel{background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.5)}.settings-actions .btn-cancel:hover{background:rgba(255,255,255,0.12)}
-.modal-backdrop{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;z-index:100}
-</style></head><body>
+.settings-actions .btn-save{background:var(--green);color:#1a1a2e}.settings-actions .btn-save:hover{filter:brightness(0.9)}
+.settings-actions .btn-cancel{background:var(--btn-cancel-bg);color:var(--btn-cancel-text)}.settings-actions .btn-cancel:hover{background:var(--bg-card-hover)}
+.modal-backdrop{position:fixed;top:0;left:0;width:100%;height:100%;background:var(--modal-backdrop);display:flex;align-items:center;justify-content:center;z-index:100}
+</style></head><body data-theme="{THEME}">
 <div class="float-window">
   <div class="title-bar">
     <div class="title-left">
       <div class="status-dot" id="statusDot"></div>
       <span class="title-text">🐟 渔夫日记</span>
+    </div>
+    <div class="title-right">
+      <button class="title-btn minimize" onclick="minimizeWindow()" title="最小化">&minus;</button>
+      <button class="title-btn theme" onclick="toggleTheme()" title="切换主题" id="themeBtn">{THEME_ICON}</button>
+      <button class="title-btn close" onclick="closeApp()" title="退出">&times;</button>
     </div>
   </div>
   <div class="progress-bar-container">
@@ -244,6 +428,24 @@ html,body{font-family:'Microsoft YaHei',sans-serif;background:transparent;width:
 // ── Helpers ──
 function fmt(s){var h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sec=s%60;return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0')}
 function fm(v){return v.toFixed(2)}
+
+// ── Theme ──
+function toggleTheme(){
+  var cur=document.body.getAttribute('data-theme')||'dark';
+  var nxt=cur==='dark'?'light':'dark';
+  applyTheme(nxt);
+  try{window.pywebview.api.set_theme(nxt)}catch(e){}
+}
+function applyTheme(t){
+  document.body.setAttribute('data-theme',t);
+  document.getElementById('themeBtn').textContent=t==='dark'?'\u2600':'\uD83C\uDF19';
+}
+function minimizeWindow(){
+  try{window.pywebview.api.minimize()}catch(e){}
+}
+function closeApp(){
+  try{window.pywebview.api.close_app()}catch(e){}
+}
 
 // ── Main UI update ──
 async function update(){
@@ -306,6 +508,11 @@ async function saveSettings(){
 setInterval(update, 1000); update()
 </script></body></html>"""
 
+def build_html(theme: str) -> str:
+    """构建 HTML，注入当前主题和图标"""
+    icon = "☀" if theme == "dark" else "🌙"
+    return HTML_CSS.replace("{THEME}", theme).replace("{THEME_ICON}", icon)
+
 # ── Main ──
 def main():
     dm = DataManager()
@@ -313,12 +520,16 @@ def main():
     timer = Timer(dm)
     timer.start()
 
+    theme = dm.settings.get("theme", "dark")
+    html = build_html(theme)
+
     try:
         window = webview.create_window(
-            title="渔夫日记", html=HTML, width=280, height=470,
+            title="渔夫日记", html=html, width=280, height=470,
             frameless=True, easy_drag=True, on_top=True,
             background_color="#000000", js_api=api
         )
+        api._window = window
         webview.start(debug=False)
     finally:
         timer.stop()

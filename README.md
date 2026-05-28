@@ -147,10 +147,20 @@ python fisherman.py
 
 ---
 
+## ✨ New in v2.0
+
+| 特性 | 说明 |
+|---|---|
+| 🌗 **深色/浅色主题** | 一键切换，偏好持久保存 |
+| 📥 **最小化按钮** | 标题栏支持最小化到任务栏 |
+| ❌ **退出按钮** | 安全退出并自动保存数据 |
+| 🛡 **原子写入** | 强制关闭不再损坏数据文件 |
+| 📁 **便携数据** | 数据保存在 EXE 同目录 `data/` 下，U 盘即插即用 |
+
 ## 📊 Data Privacy · 数据隐私
 
 - ✅ **100% offline** — no network requests, no telemetry
-- ✅ **Local storage only** — all data in `%LOCALAPPDATA%\FishermanDiary\data.json`
+- ✅ **Local storage only** — all data in `{EXE_DIR}/data/data.json` (便携模式下)
 - ✅ **Open source** — audit every line yourself
 - ✅ **Portable** — copy the EXE anywhere, data stays with you
 
@@ -161,6 +171,7 @@ python fisherman.py
 | Version | Date | Changes |
 |---------|------|---------|
 | v1.0 | 2026-05-23 | Initial release · 初始版本 |
+| v2.0 | 2026-05-28 | 深色/浅色主题、最小化/退出按钮、原子写入、便携数据目录 |
 
 ---
 

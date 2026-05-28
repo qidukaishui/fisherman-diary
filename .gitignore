@@ -9,6 +9,7 @@ build/
 
 # Virtual environments
 venv/
+.venv/
 .env
 
 # IDE
@@ -21,4 +22,8 @@ venv/
 Thumbs.db
 
 # Local data
+data/
 data.json
+
+# Test cache
+.pytest_cache/
