@@ -5,7 +5,7 @@
 
 A lightweight Windows desktop widget that quantifies your **slacking income** — the money you earn while your keyboard and mouse are idle.
 
-一款 Windows 桌面悬浮窗小工具，量化你的**摸鱼收入**——键盘鼠标停摆时，你仍然在赚的钱。
+一款 Windows 桌面悬浮窗小工具，量化你的**鱼塘收入**——键盘鼠标停摆时，你仍然在赚的钱。
 
 ---
 
@@ -13,10 +13,10 @@ A lightweight Windows desktop widget that quantifies your **slacking income** �
 
 | Scenario · 场景 | How It Helps · 价值 |
 |---|---|
-| **上班摸鱼 · Slacking at work** | 实时展示「摸鱼收入」——你发呆、喝咖啡、刷手机时工资照拿，量化你的"带薪空闲时间" |
+| **上班鱼塘 · Slacking at work** | 实时展示「鱼塘收入」——你发呆、喝咖啡、刷手机时工资照拿，量化你的"带薪空闲时间" |
 | **远程办公自控 · Remote work self-discipline** | 空闲检测提醒你多久没碰键盘了，帮你保持节奏感 |
 | **自由职业计时 · Freelancer time billing** | 记录每日有效工作时长，辅助按小时计费的报价参考 |
-| **摸鱼卷王竞赛 · Friendly competition** | 和同事比比谁的"摸鱼产值"更高，数据说话 |
+| **鱼塘卷王竞赛 · Friendly competition** | 和同事比比谁的"鱼塘产值"更高，数据说话 |
 | **效率审计 · Productivity audit** | 每日/每周报表揭示你的真实工作时间占比，自省利器 |
 
 ---
@@ -25,7 +25,7 @@ A lightweight Windows desktop widget that quantifies your **slacking income** �
 
 | 维度 | 价值 |
 |------|------|
-| **金钱量化** | 把"摸鱼时间"换算成"摸鱼收入"，让抽象的时间变成看得见的数字 |
+| **金钱量化** | 把"鱼塘时间"换算成"鱼塘收入"，让抽象的时间变成看得见的数字 |
 | **被动追踪** | 零输入、零操作，开机后台静默运行，自动记录每一秒 |
 | **隐私本地** | 所有数据存于 `%LOCALAPPDATA%\FishermanDiary\`，绝不上传 |
 | **极简交互** | 280×470 悬浮窗，始终置顶，不干扰任何工作流 |
@@ -38,14 +38,14 @@ A lightweight Windows desktop widget that quantifies your **slacking income** �
 
 ```
 ┌──────────────────────┐
-│  🟢  🐟 渔夫日记      │
-│  ████████████░░ 62%   │
-│  ¥498 / ¥800          │
-│  ┌──────────────────┐ │
-│  │ 🐟 今日摸鱼收入   │ │
-│  │  ¥186.00         │ │
-│  │  01:51:36 带薪摸鱼│ │
-│  └──────────────────┘ │
+│     🐟 渔夫日记  ☀ ─ ✕│
+│  ████████████░░ 62%    │
+│  ¥498 / ¥800           │
+│  ┌──────────────────┐  │
+│  │ 🐟 今日鱼塘收入  │  │
+│  │  ¥186.00         │  │
+│  │  01:51:36 带薪鱼塘│  │
+│  └──────────────────┘  │
 │  ⏱ 上班收入  ¥498.00 │
 │  🖱 工作付出  ¥312.00 │
 │  [ 📊 报表 ] [ ⚙ 设置 ] │
@@ -93,7 +93,7 @@ python fisherman.py
 | `idle_threshold` | 30 min | Idle detection timeout · 空闲判定阈值 |
 
 > 💡 **Tip**: Set `hourly_rate` to your real hourly wage for accurate tracking. The "slack income" = `hourly_rate × idle_hours`.
-> **提示**：将时薪设为你真实的时薪，摸鱼收入 = 时薪 × 空闲时长。
+> **提示**：将时薪设为你真实的时薪，鱼塘收入 = 时薪 × 空闲时长。
 
 ---
 
@@ -113,7 +113,7 @@ python fisherman.py
 
 1. **Idle Detection** · 空闲检测：Windows `GetLastInputInfo` API 每秒轮询键盘/鼠标最后输入时间
 2. **Dual Timer** · 双计时器：`work_seconds`（总上班时间）与 `active_seconds`（有效操作时间）并行计数
-3. **Slack Income = (work_seconds - active_seconds) × hourly_rate / 3600** · 摸鱼收入公式
+3. **Slack Income = (work_seconds - active_seconds) × hourly_rate / 3600** · 鱼塘收入公式
 4. **Local JSON Storage** · 本地 JSON 存储：跨日自动归档历史，每周生成周报
 
 ---
@@ -171,7 +171,7 @@ python fisherman.py
 | Version | Date | Changes |
 |---------|------|---------|
 | v1.0 | 2026-05-23 | Initial release · 初始版本 |
-| v2.0 | 2026-05-28 | 深色/浅色主题、最小化/退出按钮、原子写入、便携数据目录 |
+| v2.1 | 2026-05-28 | 鱼塘改名 + 小鱼应用图标 + 30秒定期自动保存 |
 
 ---
 

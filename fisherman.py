@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""渔夫日记 Fisherman's Diary v2.0 - Windows 摸鱼收入追踪器"""
+"""渔夫日记 Fisherman's Diary v2.1 - Windows 鱼塘收入追踪器"""
 
 import atexit, ctypes, json, os, sys, threading, time
 from ctypes import wintypes
@@ -407,9 +407,9 @@ html,body{font-family:'Microsoft YaHei',sans-serif;background:transparent;width:
   </div>
   <div class="hero-section">
     <div class="hero-card">
-      <div class="hero-label">🐟 今日摸鱼收入</div>
+      <div class="hero-label">🐟 今日鱼塘收入</div>
       <div class="hero-value"><span class="currency">¥</span><span id="slackAmount">0.00</span></div>
-      <div class="hero-sub"><span class="hero-sub-time" id="slackTime">00:00:00</span><span class="hero-sub-label">带薪摸鱼时长</span></div>
+      <div class="hero-sub"><span class="hero-sub-time" id="slackTime">00:00:00</span><span class="hero-sub-label">带薪鱼塘时长</span></div>
     </div>
   </div>
   <div class="divider"></div>
@@ -471,14 +471,14 @@ async function openReport(){
   var today=new Date().toISOString().slice(0,10)
   for(var i=0;i<h.length;i++){
     var d=h[i],isToday=d.date===today
-    html+='<div class="report-date'+(isToday?' today':'')+'"><div class="date-header"><span class="date-label">'+d.date+'</span><span class="date-total">摸鱼 ¥'+fm(d.slack_income)+'</span></div>'
+    html+='<div class="report-date'+(isToday?' today':'')+'"><div class="date-header"><span class="date-label">'+d.date+'</span><span class="date-total">鱼塘 ¥'+fm(d.slack_income)+'</span></div>'
     html+='<div class="report-items">'
     html+='<div class="report-item"><div class="item-label">上班收入</div><div class="item-value green">¥'+fm(d.work_income)+(d.work_capped?'<span class="item-capped">封顶</span>':'')+'</div><div class="item-time">'+fmt(d.work_seconds)+'</div></div>'
     html+='<div class="report-item"><div class="item-label">工作付出</div><div class="item-value blue">¥'+fm(d.active_income)+'</div><div class="item-time">'+fmt(d.active_seconds)+'</div></div>'
-    html+='<div class="report-item highlight"><div class="item-label">摸鱼收入</div><div class="item-value gold">¥'+fm(d.slack_income)+'</div><div class="item-time">'+fmt(d.slack_seconds)+'</div></div>'
+    html+='<div class="report-item highlight"><div class="item-label">鱼塘收入</div><div class="item-value gold">¥'+fm(d.slack_income)+'</div><div class="item-time">'+fmt(d.slack_seconds)+'</div></div>'
     html+='</div></div>'
   }
-  html+='<div class="report-summary"><div><span class="summary-label">本周累计摸鱼</span><div class="summary-sub">上班 ¥'+fm(w.work_income)+' · 付出 ¥'+fm(w.active_income)+'</div></div><span class="summary-value">¥'+fm(w.slack_income)+'</span></div>'
+  html+='<div class="report-summary"><div><span class="summary-label">本周累计鱼塘</span><div class="summary-sub">上班 ¥'+fm(w.work_income)+' · 付出 ¥'+fm(w.active_income)+'</div></div><span class="summary-value">¥'+fm(w.slack_income)+'</span></div>'
   document.getElementById('reportPanel').innerHTML=html
   document.getElementById('reportModal').style.display='flex'
 }
