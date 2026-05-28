@@ -317,8 +317,8 @@ HTML_CSS = r"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><st
 }
 [data-theme="light"]{
   --bg:#f0f2f5;--bg2:#ffffff;--bg-card:rgba(0,0,0,0.02);--bg-card-hover:rgba(0,0,0,0.05);
-  --bg-input:rgba(0,0,0,0.04);--text:rgba(0,0,0,0.75);--text2:rgba(0,0,0,0.5);
-  --text3:rgba(0,0,0,0.4);--text-muted:rgba(0,0,0,0.22);
+  --bg-input:rgba(0,0,0,0.04);--text:rgba(0,0,0,0.85);--text2:rgba(0,0,0,0.65);
+  --text3:rgba(0,0,0,0.55);--text-muted:rgba(0,0,0,0.40);
   --gold:#b8860b;--gold-dim:rgba(184,134,11,0.75);--gold-glow:rgba(184,134,11,0.15);
   --green:#059669;--green-glow:rgba(5,150,105,0.3);--blue:#2563eb;--red:#dc2626;
   --border:rgba(0,0,0,0.06);--border-light:rgba(0,0,0,0.08);--border-medium:rgba(0,0,0,0.1);
@@ -328,7 +328,7 @@ HTML_CSS = r"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><st
   --progress-bg:rgba(0,0,0,0.06);--progress-fill:linear-gradient(90deg,#059669,#2563eb);
   --divider:linear-gradient(90deg,transparent,rgba(0,0,0,0.06),transparent);
   --modal-bg:linear-gradient(145deg,#f8f9fa,#ffffff);--modal-backdrop:rgba(0,0,0,0.3);
-  --action-settings-bg:rgba(0,0,0,0.04);--action-settings-text:rgba(0,0,0,0.5);
+  --action-settings-bg:rgba(0,0,0,0.04);--action-settings-text:rgba(0,0,0,0.55);
   --action-report-bg:linear-gradient(135deg,rgba(37,99,235,0.1),rgba(37,99,235,0.06));
   --action-report-text:#2563eb;--highlight-bg:rgba(184,134,11,0.06);--highlight-border:rgba(184,134,11,0.12);
   --btn-cancel-bg:rgba(0,0,0,0.06);--btn-cancel-text:rgba(0,0,0,0.5);--input-text:#1f2937;
