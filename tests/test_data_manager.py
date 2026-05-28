@@ -90,7 +90,8 @@ class TestDataManager(unittest.TestCase):
         s = self.dm.get_state()
         required = ["work_seconds", "active_seconds", "idle_seconds",
                      "is_idle", "work_income", "active_income", "slack_income",
-                     "slack_seconds", "progress_pct", "max_income", "settings", "today_date"]
+                     "slack_seconds", "progress_pct", "max_income", "settings", "today_date",
+                     "departure_count"]
         for key in required:
             self.assertIn(key, s, f"Missing key: {key}")
 
@@ -121,6 +122,24 @@ class TestDataManager(unittest.TestCase):
         required = ["work_income", "active_income", "slack_income"]
         for key in required:
             self.assertIn(key, ws)
+
+    def test_departure_count_default(self):
+        """测试离开次数默认为0"""
+        self.assertEqual(self.dm.departure_count, 0)
+
+    def test_departure_count_in_state(self):
+        """测试 get_state 包含 departure_count"""
+        s = self.dm.get_state()
+        self.assertIn("departure_count", s)
+
+    def test_departure_count_persists(self):
+        """测试离开次数随数据持久化"""
+        self.dm.departure_count = 5
+        self.dm.save()
+        import fisherman
+        with open(fisherman.DATA_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual(data.get("departure_count"), 5)
 
 
 class TestAPI(unittest.TestCase):

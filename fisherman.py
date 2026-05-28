@@ -62,6 +62,8 @@ class DataManager:
         self.settings = dict(DEFAULTS)
         self.today_date = date.today().isoformat()
         self.work_sec = 0; self.active_sec = 0
+        self.departure_count = 0
+        self._was_away = False
         self.history = {}
         os.makedirs(DATA_DIR, exist_ok=True)
         self._load()
@@ -81,13 +83,16 @@ class DataManager:
             self.today_date = today
             self.work_sec = data.get("work_seconds", 0)
             self.active_sec = data.get("active_seconds", 0)
+            self.departure_count = data.get("departure_count", 0)
         else:
             if saved and data.get("work_seconds", 0) > 0:
                 self.history[saved] = {
                     "work_seconds": data.get("work_seconds", 0),
                     "active_seconds": data.get("active_seconds", 0),
+                    "departure_count": data.get("departure_count", 0),
                 }
             self.today_date = today; self.work_sec = 0; self.active_sec = 0
+            self.departure_count = 0
             self.save()
 
     def _safe_save(self):
@@ -107,6 +112,7 @@ class DataManager:
                     "today_date": self.today_date,
                     "work_seconds": self.work_sec,
                     "active_seconds": self.active_sec,
+                    "departure_count": self.departure_count,
                     "history": self.history,
                 },
                 f,
@@ -154,6 +160,7 @@ class DataManager:
             "max_income": round(mh * r, 2),
             "settings": dict(self.settings),
             "today_date": self.today_date,
+            "departure_count": self.departure_count,
         }
 
     def add_second(self):
@@ -164,14 +171,24 @@ class DataManager:
                     self.history[self.today_date] = {
                         "work_seconds": self.work_sec,
                         "active_seconds": self.active_sec,
+                        "departure_count": self.departure_count,
                     }
                 self.today_date = today; self.work_sec = 0; self.active_sec = 0
+                self.departure_count = 0; self._was_away = False
             mx = self.settings["max_hours"] * 3600
             it = self.settings["idle_threshold"] * 60
             if self.work_sec < mx:
                 self.work_sec += 1
-            if get_idle_seconds() < it and self.active_sec < mx:
-                self.active_sec += 1
+            # 离开判定：空闲超过阈值进入离开状态
+            if get_idle_seconds() >= it:
+                if not self._was_away:
+                    self._was_away = True
+                    self.departure_count += 1
+            else:
+                if self._was_away:
+                    self._was_away = False
+                if self.active_sec < mx:
+                    self.active_sec += 1
 
     def get_history(self):
         with self.lock:
@@ -184,6 +201,7 @@ class DataManager:
                     "work_seconds": v["work_seconds"],
                     "active_seconds": v["active_seconds"],
                     "slack_seconds": max(0, v["work_seconds"] - v["active_seconds"]),
+                    "departure_count": v.get("departure_count", 0),
                     "work_income": round(wi, 2),
                     "active_income": round(ai, 2),
                     "slack_income": round(max(0.0, wi - ai), 2),
@@ -416,6 +434,7 @@ html,body{font-family:'Microsoft YaHei',sans-serif;background:transparent;width:
   <div class="detail-section">
     <div class="detail-row"><div class="detail-left"><span class="detail-icon">⏱</span><span class="detail-label">上班收入</span></div><div class="detail-right"><div class="detail-amount green" id="workAmount">¥0.00</div><div class="detail-time" id="workTime">00:00:00</div></div></div>
     <div class="detail-row"><div class="detail-left"><span class="detail-icon">🖱</span><span class="detail-label">工作付出</span></div><div class="detail-right"><div class="detail-amount blue" id="clickAmount">¥0.00</div><div class="detail-time" id="clickTime">00:00:00</div></div></div>
+    <div class="detail-row"><div class="detail-left"><span class="detail-icon">🚪</span><span class="detail-label">离开次数</span></div><div class="detail-right"><div class="detail-amount" style="color:var(--text2)" id="departureCount">0</div><div class="detail-time" id="awayTime">0 分钟</div></div></div>
   </div>
   <div class="action-bar">
     <button class="action-btn report" onclick="openReport()">📊 报表</button>
@@ -456,6 +475,8 @@ async function update(){
   document.getElementById('workTime').textContent=fmt(s.work_seconds)
   document.getElementById('clickAmount').textContent='¥'+fm(s.active_income)
   document.getElementById('clickTime').textContent=fmt(s.active_seconds)
+  document.getElementById('departureCount').textContent=s.departure_count||0
+  document.getElementById('awayTime').textContent=Math.floor((s.slack_seconds||0)/60)+' 分钟'
   var pct=Math.min(s.progress_pct,100)
   document.getElementById('progressFill').style.width=pct+'%'
   document.getElementById('progressPct').textContent=pct.toFixed(0)+'%'
@@ -476,6 +497,7 @@ async function openReport(){
     html+='<div class="report-item"><div class="item-label">上班收入</div><div class="item-value green">¥'+fm(d.work_income)+(d.work_capped?'<span class="item-capped">封顶</span>':'')+'</div><div class="item-time">'+fmt(d.work_seconds)+'</div></div>'
     html+='<div class="report-item"><div class="item-label">工作付出</div><div class="item-value blue">¥'+fm(d.active_income)+'</div><div class="item-time">'+fmt(d.active_seconds)+'</div></div>'
     html+='<div class="report-item highlight"><div class="item-label">鱼塘收入</div><div class="item-value gold">¥'+fm(d.slack_income)+'</div><div class="item-time">'+fmt(d.slack_seconds)+'</div></div>'
+    html+='<div class="report-item"><div class="item-label">离开次数</div><div class="item-value" style="color:var(--text2)">'+ (d.departure_count||0) +' 次</div><div class="item-time">'+Math.floor(d.slack_seconds/60)+' 分钟</div></div>'
     html+='</div></div>'
   }
   html+='<div class="report-summary"><div><span class="summary-label">本周累计鱼塘</span><div class="summary-sub">上班 ¥'+fm(w.work_income)+' · 付出 ¥'+fm(w.active_income)+'</div></div><span class="summary-value">¥'+fm(w.slack_income)+'</span></div>'
