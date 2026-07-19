@@ -59,17 +59,17 @@ A lightweight Windows desktop widget that quantifies your **slacking income** �
 ### Option A: Portable EXE · 便携版（推荐）
 
 ```bash
-# Download FishermanDiary.exe and double-click
-# 下载 FishermanDiary.exe，双击运行
+# Download FishermanDiary_v2.6.exe and double-click
+# 下载 FishermanDiary_v2.6.exe，双击运行
 ```
 
 ### Option B: Run from Source · 源码运行
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/fisherman-diary.git
+git clone https://github.com/qidukaishui/fisherman-diary.git
 cd fisherman-diary
 pip install pywebview
-python fisherman.py
+python fisherman_v2.6.py
 ```
 
 ### Option C: Installer · 安装程序
@@ -91,6 +91,8 @@ python fisherman.py
 | `hourly_rate` | ¥100/hour | Your hourly wage · 你的时薪 |
 | `max_hours` | 8 hours | Daily work hour cap · 每日工作时长上限 |
 | `idle_threshold` | 30 min | Idle detection timeout · 空闲判定阈值 |
+| `theme` | dark | UI theme: dark / light · 深色/浅色主题 |
+| `auto_start` | on | Launch at Windows startup · 开机自启 |
 
 > 💡 **Tip**: Set `hourly_rate` to your real hourly wage for accurate tracking. The "slack income" = `hourly_rate × idle_hours`.
 > **提示**：将时薪设为你真实的时薪，鱼塘收入 = 时薪 × 空闲时长。
@@ -135,15 +137,21 @@ python fisherman.py
 
 ```
 渔夫日记/
-├── fisherman.py          # Main application · 主程序（Python + HTML + CSS + JS 一体化）
-├── FishermanDiary.exe    # Compiled executable · 编译后可执行文件
-├── fisherman.bat         # Quick launcher · 快速启动脚本
-├── install.bat           # Installer · 安装程序（复制到 AppData + 开机启动）
-└── README.md             # You are here · 你在这里
+├── fisherman_v2.6.py       # Latest source (v2.6) · 最新源码
+├── fisherman.py            # v2.5 source · v2.5 源码
+├── FishermanDiary_v2.6.exe # v2.6 executable · v2.6 可执行文件
+├── FishermanDiary.exe      # v2.5 executable · v2.5 可执行文件
+├── goldfish.ico            # App icon (v2.6) · 小金鱼图标
+├── fish.ico                # App icon (v2.1) · 旧版小鱼图标
+├── fisherman.bat           # Quick launcher · 快速启动脚本
+├── install.bat             # Installer · 安装程序（复制到 AppData + 开机启动）
+├── tests/                  # Unit tests · 单元测试
+├── RELEASE_NOTES.md        # Release notes · 发布说明
+└── README.md               # You are here · 你在这里
 ```
 
-> **Note**: `fisherman.py` is a self-contained single file — all UI (HTML/CSS/JS) is embedded as a Python string for zero-dependency distribution.
-> **注意**：`fisherman.py` 是单文件应用——所有 UI 代码内嵌为 Python 字符串，实现零依赖分发。
+> **Note**: `fisherman_v2.6.py` is a self-contained single file — all UI (HTML/CSS/JS) is embedded as a Python string for zero-dependency distribution.
+> **注意**：`fisherman_v2.6.py` 是单文件应用——所有 UI 代码内嵌为 Python 字符串，实现零依赖分发。
 
 ---
 
@@ -160,6 +168,17 @@ python fisherman.py
 | 📥 **最小化** | 标题栏最小化到任务栏，图标为小鱼 logo |
 | ❌ **安全退出** | 退出按钮自动保存，原子写入防数据损坏 |
 | 📁 **便携数据** | 数据保存在 EXE 同目录 `data/` 下，即拷即用 |
+
+## 🚀 What's New in v2.6
+
+| 特性 | 说明 |
+|---|---|
+| 🛠 **报表修复** | 报表改为全窗口覆盖式布局，修复一周以上数据时关闭按钮/明细行被裁切的问题 |
+| 📋 **明细优化** | 近7日明细表头固定、内容区滚动、单行显示；星期显示中文，今日高亮修正时区问题 |
+| 🚶 **离开上墙** | 主界面新增「离开 N 次」徽标，离开情况一眼可见 |
+| 🎨 **UI 打磨** | 当周/当月并排卡片、自启开关控件、标题栏与间距全面优化（双主题保留） |
+| 🐠 **小金鱼图标** | 全新金色小鱼图标，任务栏/Alt+Tab 一眼认出 |
+| 🗂 **数据兼容** | 自动兼容 v1.0 旧数据（无离开次数字段） |
 
 ## 📊 Data Privacy · 数据隐私
 
@@ -184,6 +203,7 @@ python fisherman.py
 | v2.3.2 | 2026-05-26 | 明细居中 + 有数据的最近7天 |
 | v2.4 | 2026-05-27 | 开机自启动开关 |
 | **v2.5** | **2026-05-28** | **窗口加宽 + 字体网格对齐优化** |
+| **v2.6** | **2026-07-19** | **报表显示异常修复 + 主界面离开次数 + UI 全面优化 + 小金鱼图标** |
 
 ---
 
